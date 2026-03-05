@@ -1,0 +1,9 @@
+I want to update the @setup_digitalse.sql file to do the following
+1. Accept a role name to use instead of the digitalse admin role
+2. Accept a warehouse name instead of creating the digitalse warehouse
+3. Accept a database name where a schema named DIGITALSE will be created. this schema will be created similarly to the schemas in the file noted above.
+4. The grants and ownership will not be needed since the role noted in 1 will have the necessary permissions.
+5. The role mentioned in 1 will be the role used to create the objects
+
+Use the setup-config.md file for reference.
+Ask clarifying questions if necessary.
