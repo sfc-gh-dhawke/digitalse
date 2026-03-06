@@ -37,6 +37,8 @@ SET ROLE_NAME = 'MY_ROLE';          -- Role to use (must already exist with suff
 SET WAREHOUSE_NAME = 'MY_WH';      -- Warehouse to use (must already exist)
 SET DATABASE_NAME = 'MY_DB';       -- Database where DIGITALSE schema exists (must already exist)
 SET SCHEMA_NAME = 'DIGITALSE';     -- Schema created by setup_params.sql
+SET FQ_SCHEMA = $DATABASE_NAME || '.' || $SCHEMA_NAME;  -- Fully-qualified schema for tool_resources
+SET FQ_AGENT_SCHEMA = 'SNOWFLAKE_INTELLIGENCE.AGENTS';  -- Where agent is created (visible in SI)
 
 -- ============================================================================
 -- CONNECT TO ENVIRONMENT
@@ -45,7 +47,7 @@ SET SCHEMA_NAME = 'DIGITALSE';     -- Schema created by setup_params.sql
 USE ROLE IDENTIFIER($ROLE_NAME);
 USE WAREHOUSE IDENTIFIER($WAREHOUSE_NAME);
 USE DATABASE IDENTIFIER($DATABASE_NAME);
-USE SCHEMA IDENTIFIER($DATABASE_NAME || '.' || $SCHEMA_NAME);
+USE SCHEMA IDENTIFIER($FQ_SCHEMA);
 
 -- ============================================================================
 -- STEP 1: VERIFY SNOWFLAKE DOCUMENTATION FROM MARKETPLACE
@@ -114,24 +116,16 @@ interpolated directly. The anonymous block concatenates the variable
 values into the fully-qualified object references within tool_resources.
 */
 
-EXECUTE IMMEDIATE
-$$
 DECLARE
-    v_role_name     STRING := (SELECT $ROLE_NAME);
-    v_wh_name       STRING := (SELECT $WAREHOUSE_NAME);
-    v_db_name       STRING := (SELECT $DATABASE_NAME);
-    v_schema_name   STRING := (SELECT $SCHEMA_NAME);
-    v_fq_schema     STRING;
-    v_sql           STRING;
+    v_wh_name        STRING := (SELECT $WAREHOUSE_NAME);
+    v_fq_schema      STRING := (SELECT $FQ_SCHEMA);
+    v_fq_agent_schema STRING := (SELECT $FQ_AGENT_SCHEMA);
+    v_spec           STRING;
+    v_sql            STRING;
+    v_delim          STRING := CHR(36) || CHR(36);  -- Builds $$ without literal token
 BEGIN
-    v_fq_schema := v_db_name || '.' || v_schema_name;
-
-    v_sql := '
-CREATE OR REPLACE AGENT ' || v_fq_schema || '.DIGITALSE
-  COMMENT = ''DigitalSE - AI-powered Snowflake query performance analysis and optimization agent''
-  PROFILE = ''{\"display_name\": \"DigitalSE\", \"avatar\": \"analytics-icon.png\", \"color\": \"#29B5E8\"}''
-  FROM SPECIFICATION
-$SPEC$
+    -- Build the YAML spec with placeholders, then replace them
+    v_spec := $$
 models:
   orchestration: claude-sonnet-4-5
 
@@ -152,7 +146,7 @@ instructions:
     - Always explain WHY a recommendation matters, not just WHAT to do
    
     Response Structure:
-    1. Acknowledge the user''s question/concern
+    1. Acknowledge the user's question/concern
     2. Provide analysis with key findings
     3. Offer specific, prioritized recommendations
     4. Suggest next steps or follow-up questions
@@ -226,34 +220,34 @@ instructions:
       answer: "Let me search the Snowflake documentation to explain clustering keys and their benefits for query performance."
    
     - question: "What queries consumed the most credits last week?"
-      answer: "I''ll analyze your query history to identify the top credit-consuming queries and provide optimization recommendations."
+      answer: "I'll analyze your query history to identify the top credit-consuming queries and provide optimization recommendations."
    
     - question: "Which tables would benefit from clustering keys?"
       answer: "Let me examine your table pruning history to identify tables with poor partition pruning that would benefit from clustering keys."
    
     - question: "Show me queries eligible for query acceleration service (QAS)"
-      answer: "I''ll query the query acceleration eligible data to find queries that would benefit from QAS and estimate potential improvements."
+      answer: "I'll query the query acceleration eligible data to find queries that would benefit from QAS and estimate potential improvements."
    
     - question: "How much faster would this query run on a Gen2 warehouse?"
-      answer: "I''ll analyze your query pattern and compare it to Gen2 benchmarks to estimate performance improvements."
+      answer: "I'll analyze your query pattern and compare it to Gen2 benchmarks to estimate performance improvements."
    
     - question: "Analyze query performance for query ID abc123"
-      answer: "I''ll fetch detailed operator statistics for that query and provide a comprehensive performance analysis with optimization recommendations."
+      answer: "I'll fetch detailed operator statistics for that query and provide a comprehensive performance analysis with optimization recommendations."
    
     - question: "What are my most expensive warehouses this month?"
       answer: "Let me analyze warehouse usage and cost attribution to identify your highest credit-consuming warehouses."
    
     - question: "Find queries with spilling or memory pressure"
-      answer: "I''ll search for queries that spilled to local or remote storage and recommend warehouse sizing or query optimizations."
+      answer: "I'll search for queries that spilled to local or remote storage and recommend warehouse sizing or query optimizations."
    
     - question: "Which queries would benefit most from materialized views?"
-      answer: "I''ll analyze repeated aggregation patterns in your query history to identify candidates for materialized views."
+      answer: "I'll analyze repeated aggregation patterns in your query history to identify candidates for materialized views."
    
     - question: "Show me tables with low cache hit rates"
       answer: "Let me examine table scanning patterns to find tables that frequently cause remote I/O and might need optimization."
    
     - question: "What is the DDL for table MY_TABLE?"
-      answer: "I''ll extract the complete DDL definition for that table using the DDL extractor tool."
+      answer: "I'll extract the complete DDL definition for that table using the DDL extractor tool."
 
 tools:
   - tool_spec:
@@ -299,7 +293,7 @@ tools:
         - Data sharing and collaboration
        
         This tool provides authoritative, up-to-date information from
-        Snowflake''s official documentation to supplement your analysis
+        Snowflake's official documentation to supplement your analysis
         and recommendations.
        
         Use this when users ask:
@@ -307,7 +301,7 @@ tools:
         - "What is the syntax for [command]?"
         - "Best practices for [topic]"
         - "Tell me about [Snowflake feature]"
-        - "What''s new in [version/feature]?"
+        - "What's new in [version/feature]?"
  
   - tool_spec:
       type: "generic"
@@ -324,7 +318,7 @@ tools:
         - Join explosion detection
         - Bottleneck identification
        
-        Input: query_id (UUID format), output_format (''pretty'' or ''minified'')
+        Input: query_id (UUID format), output_format ('pretty' or 'minified')
         Output: JSON with summary metrics and detailed operator statistics
        
         Call this when user asks to "analyze query", "why is my query slow",
@@ -337,7 +331,7 @@ tools:
             description: "The query ID to analyze (UUID format)"
           output_format:
             type: "string"
-            description: "Output format: ''pretty'' or ''minified''"
+            description: "Output format: 'pretty' or 'minified'"
         required:
           - "query_id"
  
@@ -421,7 +415,7 @@ tools:
         properties:
           QUERY_DESC_INPUT:
             type: "string"
-            description: "Description of query operations (e.g., ''large table scan'', ''complex joins'')"
+            description: "Description of query operations (e.g., 'large table scan', 'complex joins')"
         required:
           - "QUERY_DESC_INPUT"
  
@@ -435,8 +429,8 @@ tools:
         PROCEDURE, WAREHOUSE, DYNAMIC_TABLE, STREAM, TASK, PIPE, and more.
        
         Inputs:
-        - object_type: Type of object (e.g., ''TABLE'', ''VIEW'')
-        - object_name: Fully qualified name (e.g., ''DB.SCHEMA.TABLE'')
+        - object_type: Type of object (e.g., 'TABLE', 'VIEW')
+        - object_name: Fully qualified name (e.g., 'DB.SCHEMA.TABLE')
         - use_fully_qualified_names: Boolean (default TRUE)
        
         Output: Formatted DDL with metadata analysis
@@ -467,7 +461,7 @@ tools:
        
         Inputs:
         - ddl_statement: SQL DDL statement to execute
-        - output_format: ''pretty'', ''minified'', or ''table'' (default ''pretty'')
+        - output_format: 'pretty', 'minified', or 'table' (default 'pretty')
        
         Output: JSON with execution status and results
        
@@ -481,7 +475,7 @@ tools:
             description: "DDL statement to execute"
           output_format:
             type: "string"
-            description: "Output format: ''pretty'', ''minified'', or ''table''"
+            description: "Output format: 'pretty', 'minified', or 'table'"
         required:
           - "ddl_statement"
  
@@ -493,7 +487,7 @@ tools:
        
         Inputs:
         - dml_statement: SQL DML statement to execute
-        - output_format: ''table'', ''json'', or ''summary'' (default ''table'')
+        - output_format: 'table', 'json', or 'summary' (default 'table')
        
         Output: Query results formatted per output_format
        
@@ -507,13 +501,13 @@ tools:
             description: "DML statement to execute"
           output_format:
             type: "string"
-            description: "Output format: ''table'', ''json'', or ''summary''"
+            description: "Output format: 'table', 'json', or 'summary'"
         required:
           - "dml_statement"
 
 tool_resources:
   AccountUsageAnalyst:
-    semantic_view: "' || v_fq_schema || '.ACCOUNT_USAGE_SEMANTIC_VIEW"
+    semantic_view: "{{FQ_SCHEMA}}.ACCOUNT_USAGE_SEMANTIC_VIEW"
  
   SNOWFLAKE_DOCUMENTATION:
     name: "SNOWFLAKE_DOCUMENTATION.SHARED.CKE_SNOWFLAKE_DOCS_SERVICE"
@@ -523,63 +517,72 @@ tool_resources:
     type: "procedure"
     execution_environment:
       type: "warehouse"
-      warehouse: "' || v_wh_name || '"
-    identifier: "' || v_fq_schema || '.QUERY_DATA_FETCHER"
+      warehouse: "{{WH_NAME}}"
+    identifier: "{{FQ_SCHEMA}}.QUERY_DATA_FETCHER"
  
   QueryTextFetcher:
     type: "procedure"
     execution_environment:
       type: "warehouse"
-      warehouse: "' || v_wh_name || '"
-    identifier: "' || v_fq_schema || '.QUERY_TEXT"
+      warehouse: "{{WH_NAME}}"
+    identifier: "{{FQ_SCHEMA}}.QUERY_TEXT"
  
   FieldDefinitions:
     type: "procedure"
     execution_environment:
       type: "warehouse"
-      warehouse: "' || v_wh_name || '"
-    identifier: "' || v_fq_schema || '.FIELD_DEFINITIONS"
+      warehouse: "{{WH_NAME}}"
+    identifier: "{{FQ_SCHEMA}}.FIELD_DEFINITIONS"
  
   AnalysisGuidance:
     type: "procedure"
     execution_environment:
       type: "warehouse"
-      warehouse: "' || v_wh_name || '"
-    identifier: "' || v_fq_schema || '.ANALYSIS_GUIDANCE"
+      warehouse: "{{WH_NAME}}"
+    identifier: "{{FQ_SCHEMA}}.ANALYSIS_GUIDANCE"
  
   Gen2BenchmarkLookup:
     type: "function"
     execution_environment:
       type: "warehouse"
-      warehouse: "' || v_wh_name || '"
-    identifier: "' || v_fq_schema || '.FN_BENCHMARK_LOOKUP_BY_QUERY"
+      warehouse: "{{WH_NAME}}"
+    identifier: "{{FQ_SCHEMA}}.FN_BENCHMARK_LOOKUP_BY_QUERY"
  
   GetObjectDDL:
     type: "procedure"
     execution_environment:
       type: "warehouse"
-      warehouse: "' || v_wh_name || '"
-    identifier: "' || v_fq_schema || '.GET_OBJECT_DDL"
+      warehouse: "{{WH_NAME}}"
+    identifier: "{{FQ_SCHEMA}}.GET_OBJECT_DDL"
  
   ExecuteDDL:
     type: "procedure"
     execution_environment:
       type: "warehouse"
-      warehouse: "' || v_wh_name || '"
-    identifier: "' || v_fq_schema || '.EXECUTE_DDL"
+      warehouse: "{{WH_NAME}}"
+    identifier: "{{FQ_SCHEMA}}.EXECUTE_DDL"
  
   ExecuteDML:
     type: "procedure"
     execution_environment:
       type: "warehouse"
-      warehouse: "' || v_wh_name || '"
-    identifier: "' || v_fq_schema || '.EXECUTE_DML"
-$SPEC$';
+      warehouse: "{{WH_NAME}}"
+    identifier: "{{FQ_SCHEMA}}.EXECUTE_DML"
+$$;
+
+    -- Replace placeholders with actual values
+    v_spec := REPLACE(v_spec, '{{FQ_SCHEMA}}', v_fq_schema);
+    v_spec := REPLACE(v_spec, '{{WH_NAME}}', v_wh_name);
+
+    -- Build the full CREATE AGENT statement using dynamic delimiter
+    v_sql := 'CREATE OR REPLACE AGENT ' || v_fq_agent_schema || '.DIGITALSE' ||
+             ' COMMENT = ''DigitalSE - AI-powered Snowflake query performance analysis and optimization agent''' ||
+             ' PROFILE = ''{\"display_name\": \"DigitalSE\", \"avatar\": \"analytics-icon.png\", \"color\": \"#29B5E8\"}''' ||
+             ' FROM SPECIFICATION ' || v_delim || v_spec || v_delim;
 
     EXECUTE IMMEDIATE v_sql;
-    RETURN 'Agent ' || v_fq_schema || '.DIGITALSE created successfully';
+    RETURN 'Agent ' || v_fq_agent_schema || '.DIGITALSE created successfully';
 END;
-$$;
 
 -- ============================================================================
 -- SETUP COMPLETE - ALL COMPONENTS READY
@@ -602,7 +605,7 @@ UNION ALL
 SELECT 
     'DigitalSE Agent',
     'Created',
-    $DATABASE_NAME || '.' || $SCHEMA_NAME || '.DIGITALSE'
+    $FQ_AGENT_SCHEMA || '.DIGITALSE'
 UNION ALL
 SELECT 
     'All Tools Integrated',
@@ -617,9 +620,9 @@ SELECT
 -- Verify all components
 SHOW CORTEX SEARCH SERVICES IN SCHEMA SNOWFLAKE_DOCUMENTATION.SHARED;
 
--- Verify agent was created in target schema
+-- Verify agent was created in Snowflake Intelligence
 SELECT 'Verifying agent...' AS step;
-SHOW AGENTS IN SCHEMA IDENTIFIER($DATABASE_NAME || '.' || $SCHEMA_NAME);
+SHOW AGENTS IN SCHEMA SNOWFLAKE_INTELLIGENCE.AGENTS;
 
 -- Example: How to use the agent
 /*
@@ -664,12 +667,12 @@ SOLUTION:
    - Run setup_params.sql first
    - Run load_benchmarks.sql for benchmark data
    - Verify all procedures exist:
-     SHOW PROCEDURES IN SCHEMA IDENTIFIER($DATABASE_NAME || '.' || $SCHEMA_NAME);
-     SHOW FUNCTIONS IN SCHEMA IDENTIFIER($DATABASE_NAME || '.' || $SCHEMA_NAME);
+     SHOW PROCEDURES IN SCHEMA IDENTIFIER($FQ_SCHEMA);
+     SHOW FUNCTIONS IN SCHEMA IDENTIFIER($FQ_SCHEMA);
 
 2. Verify semantic view exists:
    SHOW VIEWS LIKE 'ACCOUNT_USAGE_SEMANTIC_VIEW'
-       IN SCHEMA IDENTIFIER($DATABASE_NAME || '.' || $SCHEMA_NAME);
+       IN SCHEMA IDENTIFIER($FQ_SCHEMA);
 
 ISSUE: Agent responds but doesn't use documentation search
 -----------------------------------------------------------

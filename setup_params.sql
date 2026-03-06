@@ -43,6 +43,7 @@ TABLE OF CONTENTS (Search for these markers):
 SET ROLE_NAME = 'MY_ROLE';          -- Role to use (must already exist with sufficient privileges)
 SET WAREHOUSE_NAME = 'MY_WH';      -- Warehouse to use (must already exist)
 SET DATABASE_NAME = 'MY_DB';       -- Database where DIGITALSE schema will be created (must already exist)
+SET FQ_SCHEMA = $DATABASE_NAME || '.DIGITALSE';  -- Fully-qualified schema (computed from DATABASE_NAME)
 
 -- ============================================================================
 -- [SECTION_1_INFRASTRUCTURE] SCHEMA SETUP
@@ -55,7 +56,7 @@ USE DATABASE IDENTIFIER($DATABASE_NAME);
 CREATE SCHEMA IF NOT EXISTS DIGITALSE
     COMMENT = 'DigitalSE platform schema containing tools, agents, integrations, query analysis, semantic views, benchmarks, and horizon catalog';
 
-USE SCHEMA IDENTIFIER($DATABASE_NAME || '.DIGITALSE');
+USE SCHEMA IDENTIFIER($FQ_SCHEMA);
 
 -- ============================================================================
 -- [SECTION_2_OBJECT_MANAGEMENT] DDL/DML TOOLS
@@ -1840,7 +1841,7 @@ SELECT
     'Ready for use!' AS next_step;
 
 -- Quick verification
-SHOW PROCEDURES IN SCHEMA IDENTIFIER($DATABASE_NAME || '.DIGITALSE');
+SHOW PROCEDURES IN SCHEMA IDENTIFIER($FQ_SCHEMA);
 
 /*
 ===============================================================================
